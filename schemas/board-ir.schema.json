@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/embedded-ai-assistant/board-ir.schema.json",
+  "title": "Embedded AI Assistant Board IR",
+  "type": "object",
+  "required": ["ir_version", "board_id", "mcu", "nets", "devices"],
+  "properties": {
+    "ir_version": {"type": "string", "const": "0.1"},
+    "board_id": {"type": "string", "minLength": 1},
+    "mcu": {
+      "type": "object",
+      "required": ["family", "model", "framework"],
+      "properties": {
+        "family": {"type": "string", "minLength": 1},
+        "model": {"type": "string", "minLength": 1},
+        "framework": {"type": "string", "const": "esp-idf"},
+        "package": {"type": "string"}
+      },
+      "additionalProperties": true
+    },
+    "nets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "endpoints"],
+        "properties": {
+          "name": {"type": "string", "minLength": 1},
+          "endpoints": {"type": "array", "minItems": 2}
+        },
+        "additionalProperties": true
+      }
+    },
+    "devices": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["ref", "part", "category"],
+        "properties": {
+          "ref": {"type": "string", "minLength": 1},
+          "part": {"type": "string", "minLength": 1},
+          "category": {"type": "string", "minLength": 1}
+        },
+        "additionalProperties": true
+      }
+    }
+  },
+  "additionalProperties": true
+}

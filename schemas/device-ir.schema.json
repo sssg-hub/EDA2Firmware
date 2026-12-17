@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/embedded-ai-assistant/device-ir.schema.json",
+  "title": "Embedded AI Assistant Device IR",
+  "type": "object",
+  "required": ["ir_version", "ref", "part", "category", "interfaces"],
+  "properties": {
+    "ir_version": {"type": "string", "const": "0.1"},
+    "ref": {"type": "string", "minLength": 1},
+    "part": {"type": "string", "minLength": 1},
+    "category": {"type": "string", "minLength": 1},
+    "interfaces": {"type": "array", "items": {"type": "object"}}
+  },
+  "additionalProperties": true
+}

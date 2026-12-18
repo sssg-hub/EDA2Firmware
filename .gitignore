@@ -4,6 +4,8 @@ __pycache__/
 .venv/
 work/*
 !work/.gitkeep
+node_modules/
+agent-plugin/lib/
 dist/
 build/
 

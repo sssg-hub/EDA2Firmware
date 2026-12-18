@@ -31,10 +31,12 @@ python -m unittest discover -s tests -v
 
 ```text
 docs/                         计划、探针任务和验收标准
+docs/harness-integration.md   DeepSeek Harness 接入方案和版本证据
 examples/board_ir/            可审查的 Board IR 样例
 schemas/                      Board IR / Device IR JSON Schema 初版
 src/embedded_ai_assistant/    可复用的确定性校验代码
 tools/                        本地探针和 IR 校验 CLI
+agent-plugin/                 DeepSeek Harness 插件骨架
 tests/                        3 个本地可运行测试案例
 work/                         探针运行产物，默认不提交
 ```

@@ -3,11 +3,26 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "main": "lib/index.js",
+  "types": "lib/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    }
+  },
   "engines": {
     "node": "^24.22.3 || >=26.13.1"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
   },
   "dependencies": {
     "@deepseek-ai/cordis": "~4.2.1",
     "@deepseek-ai/dsh-tools": "0.3.0-rc.4"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.1",
+    "typescript": "^5.9.3"
   }
 }

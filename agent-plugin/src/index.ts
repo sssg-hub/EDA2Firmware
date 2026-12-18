@@ -34,7 +34,7 @@ export function apply(ctx: Context) {
         type: 'text',
         text: value.ok
           ? `Board IR 校验通过：${value.path}`
-          : `Board IR 校验失败：${value.path}\n${value.errors.map((item) => `- ${item}`).join('\n')}`,
+          : `Board IR 校验失败：${value.path}\n${(value.errors ?? []).map((item) => `- ${item}`).join('\n')}`,
       }],
     },
     async execute(args, exec) {

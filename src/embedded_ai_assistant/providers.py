@@ -93,13 +93,16 @@ class OpenAICompatibleClient:
                 return message
         except urllib.error.HTTPError as exc:
             receipt["http_status"] = exc.code
+            receipt["error_code"] = f"http_{exc.code}"
             hint = {401: "请核对密钥", 402: "请检查可用余额", 429: "请求受到限流"}.get(
                 exc.code, "请检查服务状态或请求格式"
             )
             raise ProviderError(f"http_{exc.code}", f"模型 API 返回 HTTP {exc.code}，{hint}") from None
         except OSError:
+            receipt["error_code"] = "connection"
             raise ProviderError("connection", "模型连接失败或超时") from None
         except (KeyError, ValueError, IndexError, TypeError) as exc:
+            receipt["error_code"] = "invalid_response"
             raise ProviderError("invalid_response", "模型响应格式错误或输出被截断") from exc
         finally:
             receipt["elapsed_ms"] = round((time.monotonic() - started) * 1000)

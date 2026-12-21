@@ -8,6 +8,8 @@
 - 探针使用 SQLite `mode=ro&immutable=1`，并启用 `query_only` 和 `trusted_schema=OFF`。
 - 该实验针对 `.eprj2`。没有读取或修改运行中的工程，也没有从它推断 `.eprj3` 的目录 API。
 
+对已安装的 `lceda-pro.exe --help` 做了 CLI 探针。本机 3.2.149 进程输出了 Electron 启动版本、库路径等启动诊断信息并常驻，未输出可识别的 CLI 帮助或命令树。探针进程已终止。由于它未提供所需帮助，`doc api`、`doctor`、会话、网表及 BOM 导出命令均标为未验证，不用于实现或比赛声明。
+
 ## 观察到的字段
 
 `documents` 表包含原理图和 PCB 的逐行 JSON 数组。原理图记录中观察到 `COMPONENT`、`ATTR`、`WIRE`，PCB 记录中观察到 `COMPONENT`、`ATTR`、`NET` 和 `PAD_NET`。`devices` 与 `attributes.device_uuid` 可连接器件库属性。符号数据里的 `PIN`、`NAME`、`NUMBER` 可用于后续引脚映射探针。

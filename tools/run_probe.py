@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import platform
 import shutil
 import sys
@@ -27,9 +28,13 @@ def discover_candidates(root: Path, extensions: list[str]) -> list[str]:
     if not root.exists():
         return []
     candidates = []
-    for path in root.rglob("*"):
-        if path.is_file() and path.suffix.lower() in extensions:
-            candidates.append(str(path.relative_to(root)))
+    excluded = {".git", ".venv", "node_modules", "__pycache__", "build", "dist", "work", "experiments"}
+    for directory, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if d not in excluded]
+        for name in files:
+            path = Path(directory) / name
+            if path.suffix.lower() in extensions:
+                candidates.append(str(path.relative_to(root)))
     return sorted(candidates)
 
 

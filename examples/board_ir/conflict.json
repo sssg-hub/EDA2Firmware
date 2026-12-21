@@ -1,0 +1,23 @@
+{
+  "ir_version": "0.1",
+  "board_id": "probe-conflict",
+  "mcu": {
+    "family": "ESP32",
+    "model": "ESP32-WROOM-32",
+    "framework": "esp-idf",
+    "package": "Module"
+  },
+  "nets": [
+    {"name": "I2C_SDA", "endpoints": [{"ref": "U1", "pin": "GPIO21"}, {"ref": "U2", "pin": "SDA"}]},
+    {"name": "I2C_SCL", "endpoints": [{"ref": "U1", "pin": "GPIO22"}, {"ref": "U2", "pin": "SCL"}]},
+    {"name": "UART_TX", "endpoints": [{"ref": "U1", "pin": "GPIO17"}, {"ref": "U3", "pin": "DI"}]},
+    {"name": "UART_RX", "endpoints": [{"ref": "U1", "pin": "GPIO16"}, {"ref": "U3", "pin": "RO"}]},
+    {"name": "STATUS_LED", "endpoints": [{"ref": "U1", "pin": "GPIO21"}, {"ref": "D1", "pin": "A"}]}
+  ],
+  "devices": [
+    {"ref": "U1", "part": "ESP32-WROOM-32", "category": "mcu"},
+    {"ref": "U2", "part": "BME280", "category": "i2c_sensor", "address": "0x76"},
+    {"ref": "U3", "part": "MAX3485", "category": "rs485_transceiver"},
+    {"ref": "D1", "part": "LED", "category": "indicator"}
+  ]
+}

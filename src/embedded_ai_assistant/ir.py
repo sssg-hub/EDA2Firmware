@@ -6,7 +6,7 @@ from collections import defaultdict
 from typing import Any
 
 
-def validate_board_ir(board: Any) -> list[str]:
+def validate_board_ir(board: Any, *, conflicts: list[dict] | None = None) -> list[str]:
     """Return human-readable validation errors without changing the input."""
     errors: list[str] = []
     if not isinstance(board, dict):
@@ -26,6 +26,8 @@ def validate_board_ir(board: Any) -> list[str]:
         if mcu.get("framework") != "esp-idf":
             errors.append("mcu.framework must be 'esp-idf' in the first version")
 
+    endpoints_seen = set()
+    net_names_seen = set()
     nets = board.get("nets")
     if not isinstance(nets, list):
         errors.append("nets must be an array")
@@ -39,6 +41,10 @@ def validate_board_ir(board: Any) -> list[str]:
             endpoints = net.get("endpoints")
             if not isinstance(name, str) or not name:
                 errors.append(f"nets[{net_index}].name must be a non-empty string")
+            elif name in net_names_seen:
+                errors.append(f"duplicate net name: {name}")
+            else:
+                net_names_seen.add(name)
             if not isinstance(endpoints, list) or len(endpoints) < 2:
                 errors.append(f"nets[{net_index}].endpoints must contain at least 2 items")
                 continue
@@ -51,12 +57,17 @@ def validate_board_ir(board: Any) -> list[str]:
                 if not isinstance(ref, str) or not ref or not isinstance(pin, str) or not pin:
                     errors.append(f"nets[{net_index}].endpoints[{endpoint_index}] needs ref and pin")
                     continue
+                endpoints_seen.add(ref)
                 pin_key = f"{ref}:{pin}"
+                if str(name) in used_pins[pin_key]:
+                    errors.append(f"duplicate endpoint at {pin_key} in {name}")
                 used_pins[pin_key].append(str(name))
         for pin_key, net_names in sorted(used_pins.items()):
             unique_names = sorted(set(net_names))
             if len(unique_names) > 1:
                 errors.append(f"pin conflict at {pin_key}: {', '.join(unique_names)}")
+                if conflicts is not None:
+                    conflicts.append({"endpoint": pin_key, "nets": unique_names})
 
     devices = board.get("devices")
     if not isinstance(devices, list):
@@ -75,5 +86,7 @@ def validate_board_ir(board: Any) -> list[str]:
                 if ref in refs:
                     errors.append(f"duplicate device ref: {ref}")
                 refs.add(ref)
+        for ref in sorted(endpoints_seen - refs):
+            errors.append(f"unknown device ref: {ref}")
     return errors
 

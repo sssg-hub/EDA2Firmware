@@ -29,7 +29,21 @@ python -m unittest discover -s tests -v
 python tools/agent.py examples/board_ir/conflict.json --online --generate --prompt "查清冲突涉及的两个器件，给出复核步骤。"
 ```
 
-在线模式会向所选服务发送提示词、工具定义和工具返回的引脚、冲突、输入摘要及命令可用性等信息。使用获准分享的样例。请勿把密钥写进提示词、代码或测试记录。日志包含任务文本和工具结果，公开前需要脱敏。兼容接口目前仅经过模拟测试，尚无真实厂商实测记录。
+在线模式会向所选服务发送提示词、工具定义和工具返回的引脚、冲突、输入摘要及命令可用性等信息。使用获准分享的样例。请勿把密钥写进提示词、代码或测试记录。日志包含任务文本和工具结果，公开前需要脱敏。DeepSeek Flash 已完成三个固定案例实测，通用兼容接口尚无真实厂商实测记录。
+
+DeepSeek Flash 三案例统一验收会将所有请求（含连接重试）限制在 15 次以内：
+
+```powershell
+pythonw -I -S tools/deepseek_check.py
+```
+
+如果本机运行中断且仅冲突案例未完成，可从 `work/evaluations/<运行 ID>` 的摘要恢复；程序沿用原请求计数，显示剩余预算，并只恢复冲突案例：
+
+```powershell
+pythonw -I -S tools/deepseek_check.py --resume work/evaluations/<运行 ID>
+```
+
+密钥只在窗口内存中使用。验证记录写入忽略的 `work/` 目录，不应公开运行日志或密钥。
 
 ## 运行原理
 
@@ -45,11 +59,11 @@ python tools/agent.py examples/board_ir/conflict.json --online --generate --prom
 | 目标 | 进度 |
 | --- | --- |
 | Board IR 校验、冲突追踪、引脚生成 | 三个手写样例可离线复现 |
-| 嘉立创 EDA 网络、BOM 和器件适配 | 待取得真实导出样例，CLI 和 .eprj3 接口待验证 |
+| 嘉立创 EDA 网络、BOM 和器件适配 | 已只读探测安装包中的 `.eprj2` 示例；完整原理图网表、CLI 与 `.eprj3` 待真实客户端导出验证 |
 | ESP-IDF 工程、BSP、驱动框架和静态检查 | 待实现并用 idf.py 编译 |
 | ESP32 真机、串口和故障注入 | 待烧录和测量恢复时间 |
 | 多厂商兼容性 | 待同任务实际调用、记录版本和验收结果 |
 
-[技术探针清单](docs/technical-probe.md) · [第一周验收](docs/week1-acceptance.md) · [已归档的 Harness 适配实验](experiments/harness-plugin/README.md)
+[技术探针清单](docs/technical-probe.md) · [第一周验收](docs/week1-acceptance.md) · [DeepSeek Flash 实测记录](docs/runs/2026-12-21-deepseek-flash.md) · [EDA `.eprj2` 观察记录](docs/eda-eprj2-observation.md) · [已归档的 Harness 适配实验](experiments/harness-plugin/README.md)
 
 独立 Agent 无需安装 Node.js 或 Harness。其他本地工具可用 `python tools/run_probe.py --output work/probe-report.json` 探测环境，或用 `python tools/validate_ir.py examples/board_ir/minimal_esp32_i2c_uart.json` 单独校验基础 IR。

@@ -76,17 +76,20 @@ class OpenAICompatibleClient:
                     raise ProviderError("redacted", "服务返回敏感内容，已停止记录")
                 choice = body["choices"][0]
                 message = choice["message"]
-                if (not isinstance(message, dict) or message.get("role", "assistant") != "assistant"
-                        or choice.get("finish_reason") not in (None, "stop", "tool_calls")):
-                    raise ValueError
                 usage = body.get("usage")
+                finish_reason = choice.get("finish_reason")
                 receipt.update({
                     "status": "received", "returned_model": body.get("model"),
                     "system_fingerprint": body.get("system_fingerprint"),
-                    "finish_reason": choice.get("finish_reason"),
+                    "finish_reason": finish_reason,
                     "usage": {k: v for k, v in usage.items() if type(v) is int and v >= 0}
                     if isinstance(usage, dict) else {},
                 })
+                if (not isinstance(message, dict) or message.get("role", "assistant") != "assistant"
+                        or finish_reason not in (None, "stop", "tool_calls", "length")):
+                    raise ValueError
+                if finish_reason == "length":
+                    receipt["truncated"] = True
                 return message
         except urllib.error.HTTPError as exc:
             receipt["http_status"] = exc.code

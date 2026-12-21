@@ -1,6 +1,7 @@
 """One-shot Windows-friendly key entry for the three official DeepSeek tests."""
 
 import json
+import argparse
 import queue
 import sys
 import threading
@@ -12,13 +13,21 @@ from tkinter import ttk
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from embedded_ai_assistant.evaluation import evaluate
+from embedded_ai_assistant.evaluation import evaluate, resume_conflict_evaluation
 from embedded_ai_assistant.providers import DeepSeekClient
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--resume", type=Path, help="只续跑指定 work/evaluations/<id> 中断的冲突样例")
+    args = parser.parse_args()
+    remaining = 15
+    if args.resume:
+        previous = json.loads((args.resume / "summary.json").read_text(encoding="utf-8"))
+        remaining = max(0, 15 - int(previous.get("requests", 15)))
     window = tk.Tk()
-    window.title("EDA2Firmware  |  DeepSeek 公开样例实测")
+    window.title("EDA2Firmware  |  DeepSeek 续跑" if args.resume else
+                 "EDA2Firmware  |  DeepSeek 公开样例实测")
     window.resizable(False, False)
     window.call("tk", "scaling", max(1.35, window.winfo_fpixels("1i") / 72))
     frame = ttk.Frame(window, padding=24)
@@ -26,8 +35,12 @@ def main():
     ttk.Label(frame, text="验证 ESP32 智能体的工具调用", font=("Microsoft YaHei UI", 15, "bold")).grid(
         row=0, column=0, columnspan=2, sticky="w")
     ttk.Label(frame, text=(
-        "仅向 https://api.deepseek.com 发送三个公开样例的提示和工具结果。\n"
-        "使用 deepseek-flash，最多 15 次请求，每次最多输出 512 tokens。\n"
+        (f"仅续跑记录 {args.resume.name} 中断的冲突样例。\n"
+         f"最多再发 {remaining} 次请求，每次最多输出 512 tokens。\n"
+         if args.resume else
+         "仅向 https://api.deepseek.com 发送三个公开样例的提示和工具结果。\n"
+         "使用 deepseek-flash，最多 15 次请求，每次最多输出 512 tokens。\n")
+        + "仅向 https://api.deepseek.com 发送任务和工具结果。\n"
         "按 DeepSeek 账户计费。密钥只在本次运行中使用，不保存到文件。"
     ), justify="left", padding=(0, 12)).grid(row=1, column=0, columnspan=2, sticky="w")
     ttk.Label(frame, text="DeepSeek API Key").grid(row=2, column=0, sticky="w")
@@ -37,12 +50,15 @@ def main():
     ttk.Label(frame, textvariable=progress, justify="left", wraplength=480).grid(
         row=4, column=0, columnspan=2, sticky="w", pady=6)
     events = queue.Queue()
-    output = ROOT / "work" / "evaluations" / uuid.uuid4().hex
+    output = args.resume or ROOT / "work" / "evaluations" / uuid.uuid4().hex
 
     def execute(client):
         try:
-            report = evaluate(client, ROOT / "examples" / "board_ir", output,
-                              lambda msg: events.put(("progress", msg)))
+            run = resume_conflict_evaluation if args.resume else evaluate
+            report = (run(client, output, lambda msg: events.put(("progress", msg)))
+                      if args.resume else
+                      run(client, ROOT / "examples" / "board_ir", output,
+                          lambda msg: events.put(("progress", msg))))
             count = sum(row["passed"] for row in report["cases"])
             errors = ", ".join(sorted({i for c in report["cases"] for i in c["issues"]}))
             label = f"完成。通过 {count}/3，共 {report['requests']} 次请求。"
@@ -76,7 +92,7 @@ def main():
 
     exit_button = ttk.Button(frame, text="取消", command=window.destroy)
     exit_button.grid(row=5, column=0, sticky="w", pady=(12, 0))
-    start_button = ttk.Button(frame, text="开始实测", command=start)
+    start_button = ttk.Button(frame, text="继续冲突案例" if args.resume else "开始实测", command=start)
     start_button.grid(row=5, column=1, sticky="e", pady=(12, 0))
     entry.focus_set()
     window.update_idletasks()

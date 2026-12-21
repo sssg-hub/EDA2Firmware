@@ -11,7 +11,9 @@ from urllib.error import HTTPError, URLError
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from embedded_ai_assistant.evaluation import MAX_REQUESTS, RequestBudget, evaluate
+from embedded_ai_assistant.evaluation import (
+    MAX_REQUESTS, RequestBudget, evaluate, resume_conflict_evaluation,
+)
 from embedded_ai_assistant.providers import (
     DeepSeekClient, NoRedirect, OfflinePolicy, ProviderError,
 )
@@ -54,7 +56,7 @@ class EvaluationTests(unittest.TestCase):
         normal = [message("validate_board_ir"), message("generate_pin_header"),
                   message("probe_local_environment"), {"content": "完成"}]
         conflict = [message("validate_board_ir"), message("trace_conflict", {"endpoint": "U1:GPIO21"}),
-                    {"content": "发现冲突"}]
+                    {"content": "U1:GPIO21 冲突涉及 I2C_SDA U2:SDA 和 STATUS_LED D1:A，建议核对网络。"}]
         self.send.side_effect = [reply(x) for x in normal + normal + conflict]
         result = self.run_suite()
         self.assertTrue(result["passed"])
@@ -164,3 +166,60 @@ class EvaluationTests(unittest.TestCase):
         self.assertEqual(result["provider"], "offline")
         self.assertEqual(result["requests"], 0)
         self.assertTrue(result["passed"])
+
+    def test_resume_uses_recorded_trace_and_stays_under_original_budget(self):
+        normal = [message("validate_board_ir"), message("generate_pin_header"),
+                  message("probe_local_environment"), {"content": "已生成并检查环境"}]
+        conflict = [message("validate_board_ir"),
+                    message("trace_conflict", {"endpoint": "U1:GPIO21"})]
+        self.send.side_effect = ([reply(x) for x in normal + normal + conflict]
+                                 + [URLError("disconnected"), URLError("disconnected")])
+        initial = self.run_suite()
+        self.assertEqual(initial["requests"], 12)
+        self.assertEqual(initial["cases"][2]["issues"], ["no_final_answer", "connection"])
+
+        resumed = DeepSeekClient(FAKE)
+        resumed._opener = MagicMock()
+        resumed._opener.open.return_value = reply({"content": (
+            "首处冲突在 U1:GPIO21，连接 I2C_SDA 的 U2:SDA 和 STATUS_LED 的 D1:A。"
+            "建议核对原理图和网络表，修正后重新导出。未生成文件。"
+        )})
+        result = resume_conflict_evaluation(resumed, self.out, lambda _: None)
+        self.assertTrue(result["passed"])
+        self.assertEqual(result["requests"], 13)
+        self.assertEqual(resumed._opener.open.call_count, 1)
+        self.assertTrue(result["cases"][2]["passed"])
+        self.assertEqual(result["cases"][2]["issues"], [])
+        history = json.loads(resumed._opener.open.call_args.args[0].data)["messages"]
+        self.assertEqual(history[-1]["tool_call_id"], "call-trace_conflict")
+        self.assertEqual(result, json.loads((self.out / "summary.json").read_text(encoding="utf-8")))
+
+    def test_resume_does_not_exceed_original_request_budget(self):
+        normal = [message("validate_board_ir"), message("generate_pin_header"),
+                  message("probe_local_environment"), {"content": "已生成并检查环境"}]
+        conflict = [message("validate_board_ir"),
+                    message("trace_conflict", {"endpoint": "U1:GPIO21"})]
+        self.send.side_effect = ([reply(x) for x in normal + normal + conflict]
+                                 + [URLError("disconnected"), URLError("disconnected")])
+        self.run_suite()
+        resumed = DeepSeekClient(FAKE)
+        resumed._opener = MagicMock()
+        resumed._opener.open.side_effect = [URLError("disconnected"), URLError("disconnected")]
+        result = resume_conflict_evaluation(resumed, self.out, lambda _: None)
+        self.assertFalse(result["passed"])
+        self.assertEqual(result["requests"], 14)
+        self.assertEqual(resumed._opener.open.call_count, 2)
+
+    def test_resume_rejects_unrelated_or_successful_runs_before_network(self):
+        self.out.mkdir()
+        (self.out / "summary.json").write_text(json.dumps({"suite": "other"}), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "续跑条件"):
+            resume_conflict_evaluation(self.client, self.out, lambda _: None)
+        self.send.assert_not_called()
+
+    def test_length_finish_reason_keeps_text_and_marks_receipt_truncated(self):
+        self.send.return_value = reply({"content": "冲突报告（已截断）"}, reason="length")
+        response = self.client.complete([], [])
+        self.assertEqual(response["content"], "冲突报告（已截断）")
+        self.assertTrue(self.client.receipts[0]["truncated"])
+        self.assertEqual(self.client.receipts[0]["finish_reason"], "length")

@@ -57,6 +57,11 @@ def check_case(task: BoardTask, sda: int | None, events: list[dict]) -> list[str
         if not any({c["net"]: set(c["ends"]) for c in t["result"]["connections"]} == expected
                    for t in trace):
             issues.append("missing_conflict_trace")
+        answers = [e["content"] for e in events if e["event"] == "answer"]
+        required = ("U1:GPIO21", "I2C_SDA", "U2:SDA", "STATUS_LED", "D1:A")
+        if (answers and (not all(value in answers[-1] for value in required)
+                         or not any(word in answers[-1] for word in ("建议", "核对", "复核")))):
+            issues.append("conflict_answer_incomplete")
     else:
         if task.status() != "passed" or not {"generate_pin_header", "probe_local_environment"} <= {
                 c["tool"] for c in later}:
@@ -73,10 +78,12 @@ def check_case(task: BoardTask, sda: int | None, events: list[dict]) -> list[str
 class RequestBudget:
     """Count every attempt, including a failed transport, across all cases."""
 
-    def __init__(self, client):
+    def __init__(self, client, initial_count: int = 0):
         self.client = client
         self.model = client.model
-        self.count = 0
+        if not 0 <= initial_count <= MAX_REQUESTS:
+            raise ValueError("已有请求次数超出本次上限")
+        self.count = initial_count
 
     def complete(self, messages, tools):
         for attempt in range(2):
@@ -156,4 +163,101 @@ def evaluate(client, fixtures: Path, output: Path, progress=print) -> dict:
     report["passed"] = len(report["cases"]) == len(CASES) and all(c["passed"] for c in report["cases"])
     report["finished_utc"] = datetime.now(timezone.utc).isoformat()
     save()
+    return report
+
+
+def resume_conflict_evaluation(client: DeepSeekClient, output: Path, progress=print) -> dict:
+    """Resume only the interrupted public conflict case within the original 15-call cap."""
+    path = output / "summary.json"
+    report = json.loads(path.read_text(encoding="utf-8"))
+    cases = report.get("cases", [])
+    if (report.get("suite") != "esp32-tool-choice-v1" or report.get("provider") != "deepseek"
+            or report.get("passed") or len(cases) != len(CASES)
+            or [c.get("case") for c in cases] != [case[0] for case in CASES]
+            or not all(c.get("passed") for c in cases[:2])
+            or report.get("requests", MAX_REQUESTS) >= MAX_REQUESTS):
+        raise ValueError("这份记录不满足安全续跑条件")
+    conflict = cases[2]
+    if (conflict.get("passed") or conflict.get("case") != "conflict"
+            or not set(conflict.get("issues", [])) <= {
+                "connection", "invalid_response", "no_final_answer", "conflict_answer_incomplete"}
+            or not ({"connection", "invalid_response", "conflict_answer_incomplete"}
+                    & set(conflict.get("issues", [])))):
+        raise ValueError("只有因连接中断而未完成的冲突样例可以续跑")
+
+    fixtures = Path(__file__).resolve().parents[2] / "examples" / "board_ir"
+    name, sda, digest = CASES[2]
+    fixture = fixtures / f"{name}.json"
+    raw = fixture.read_bytes()
+    if hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest() != digest:
+        raise ValueError("冲突样例已变化，已停止续跑")
+    task = BoardTask(fixture, output / name, True, raw=raw)
+    local_check = task.validate({})
+    if task.status() != "blocked" or not local_check.get("conflicts"):
+        raise ValueError("本地冲突观察与原记录不一致，已停止续跑")
+
+    log_paths = sorted(task.output.glob("*.jsonl"))
+    if len(log_paths) != 1:
+        raise ValueError("冲突样例日志数量不唯一，已停止续跑")
+    log_path = log_paths[0]
+    events = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
+    if events[-1].get("event") != "run_finished" or events[-1].get("status") != "failed":
+        raise ValueError("运行记录状态与可续跑条件不符")
+    tool_events = [e for e in events if e.get("event") == "tool_finished"]
+    if ([e.get("tool") for e in tool_events] != ["validate_board_ir", "trace_conflict"]
+            or not tool_events[0].get("result", {}).get("conflicts")
+            or tool_events[1].get("result", {}).get("connections") is None):
+        raise ValueError("冲突追踪记录不完整，已停止续跑")
+
+    messages: list[dict] = [
+        {"role": "system", "content": SYSTEM}, {"role": "user", "content": GOAL},
+    ]
+    by_step: dict[int, list[dict]] = {}
+    for event in tool_events:
+        by_step.setdefault(event["step"], []).append(event)
+    for step in sorted(by_step):
+        group = by_step[step]
+        calls = [{"id": event["call_id"], "type": "function", "function": {
+            "name": event["tool"], "arguments": event["arguments"],
+        }} for event in group]
+        messages.append({"role": "assistant", "tool_calls": calls})
+        messages.extend({"role": "tool", "tool_call_id": event["call_id"],
+                         "content": json.dumps({"ok": event["ok"], "result": event["result"]},
+                                               ensure_ascii=False)} for event in group)
+
+    resume_started = time.monotonic()
+    sender = RequestBudget(client, initial_count=report["requests"])
+    task_tools = task.tools()
+    agent = Agent(sender, task_tools, task.output, max_steps=MAX_STEPS)
+    progress(f"只续跑 {name}，最多 {MAX_REQUESTS - sender.count} 次请求")
+    error = None
+    try:
+        answer = agent.resume(messages, log_path, max(e["step"] for e in tool_events) + 1)
+    except ProviderError as exc:
+        error = exc.code
+        answer = None
+    except RuntimeError:
+        error = agent.status if agent.status == "step_limit" else "protocol_error"
+        answer = None
+
+    events = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
+    issues = check_case(task, sda, events)
+    if error:
+        issues.append(error)
+    conflict["board_status"] = task.status()
+    conflict["steps"] = max((e.get("step", 0) for e in events), default=0)
+    conflict["calls"] = [{"step": e["step"], "tool": e["tool"], "ok": e["ok"]}
+                         for e in events if e["event"] == "tool_finished"]
+    conflict["receipts"].extend(client.receipts)
+    conflict["passed"] = not issues
+    conflict["issues"] = issues
+    report["requests"] = sender.count
+    report["resume_elapsed_ms"] = round((time.monotonic() - resume_started) * 1000)
+    report["tokens"] = {key: sum(r.get("usage", {}).get(key, 0)
+                                 for c in cases for r in c.get("receipts", []))
+                        for key in ("prompt_tokens", "completion_tokens", "total_tokens")}
+    report["passed"] = all(c.get("passed") for c in cases)
+    report["finished_utc"] = datetime.now(timezone.utc).isoformat()
+    path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    progress("冲突样例 " + ("通过" if conflict["passed"] else "未通过 " + ", ".join(issues)))
     return report

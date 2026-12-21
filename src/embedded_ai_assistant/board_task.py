@@ -54,8 +54,9 @@ def pin_map(board: dict, conflicts: list[dict]) -> tuple[dict, list[str]]:
 
 
 class BoardTask:
-    def __init__(self, path: Path, output: Path, generate: bool):
-        raw = path.read_bytes()
+    def __init__(self, path: Path, output: Path, generate: bool, *, raw: bytes | None = None):
+        if raw is None:
+            raw = path.read_bytes()
         self.digest = hashlib.sha256(raw).hexdigest()
         self.board = json.loads(raw.decode("utf-8-sig"))
         self.output = output

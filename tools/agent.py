@@ -11,22 +11,29 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from embedded_ai_assistant.agent import Agent
 from embedded_ai_assistant.board_task import BoardTask
-from embedded_ai_assistant.providers import OfflinePolicy, OpenAICompatibleClient
+from embedded_ai_assistant.providers import DeepSeekClient, OfflinePolicy, OpenAICompatibleClient
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("board", type=Path, help="单个 Board IR JSON 文件")
     parser.add_argument("--generate", action="store_true", help="允许并要求生成引脚头文件")
-    parser.add_argument("--online", action="store_true", help="调用已配置的兼容模型服务")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--online", action="store_true", help="调用已配置的兼容模型服务")
+    mode.add_argument("--deepseek", action="store_true", help="调用官方 DeepSeek Flash")
     parser.add_argument("--prompt", help="在线模式附加需求")
     parser.add_argument("--max-steps", type=int, default=8)
     args = parser.parse_args()
-    if args.prompt and not args.online:
-        parser.error("--prompt 仅适用于 --online，离线模式使用固定规则")
+    if args.prompt and not (args.online or args.deepseek):
+        parser.error("--prompt 仅适用于 --online 或 --deepseek，离线模式使用固定规则")
     output = ROOT / "work" / "runs" / uuid.uuid4().hex
     try:
-        client = OpenAICompatibleClient.from_environment() if args.online else OfflinePolicy()
+        if args.deepseek:
+            client = DeepSeekClient.from_environment()
+        elif args.online:
+            client = OpenAICompatibleClient.from_environment()
+        else:
+            client = OfflinePolicy()
         task = BoardTask(args.board, output, args.generate)
         agent = Agent(client, task.tools(), output, args.max_steps)
         goal = "检查指定板卡。"
@@ -40,12 +47,14 @@ def main():
             "仅在授权时生成头文件。不能编译或烧录。用中文解释观察结果与下一步。"
         ))
         report = {"status": task.status(), "input_sha256": task.digest, "model": client.model,
-                  "mode": "online" if args.online else "offline", "generate_requested": args.generate,
+                  "mode": "online" if args.online or args.deepseek else "offline",
+                  "provider": "deepseek" if args.deepseek else ("compatible" if args.online else "offline"),
+                  "receipts": getattr(client, "receipts", []), "generate_requested": args.generate,
                   "check": task.check, "header_generated": task.generated,
                   "commands_on_path": task.environment}
         text = json.dumps(report, ensure_ascii=False, indent=2)
         (output / "report.json").write_text(text + "\n", encoding="utf-8")
-        if args.online:
+        if args.online or args.deepseek:
             print("模型回复仅供参考，验收以本地报告为准。")
         print(answer)
         print("本地验收结果")

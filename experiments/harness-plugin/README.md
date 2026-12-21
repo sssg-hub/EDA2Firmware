@@ -1,5 +1,7 @@
 # 嵌入式 AI 助手 Harness 插件
 
+已归档的可选适配实验，见 [接入记录](integration.md)。主线使用仓库内的 Python Agent。
+
 这是 DeepSeek Harness 的项目插件骨架。插件只负责把嵌入式领域工具注册给 Agent。Board IR 校验、环境探针和后续 ESP-IDF 工具仍然位于仓库自己的 `tools/` 和 `src/` 中。
 
 ## 当前状态

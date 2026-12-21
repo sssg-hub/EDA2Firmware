@@ -5,7 +5,9 @@ __pycache__/
 work/*
 !work/.gitkeep
 node_modules/
-agent-plugin/lib/
+experiments/harness-plugin/lib/
+.env
+.env.*
 dist/
 build/
 

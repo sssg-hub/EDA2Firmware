@@ -1,4 +1,6 @@
-# DeepSeek Harness 接入方案
+# DeepSeek Harness 历史接入方案
+
+以下记录仅描述实验分支 `experiment/deepseek-harness` 在 `dc0917b` 时的设计与进度。主线已切换到独立 Python Agent，未完成的 Harness 步骤已暂停。
 
 ## 已核实的上游信息
 

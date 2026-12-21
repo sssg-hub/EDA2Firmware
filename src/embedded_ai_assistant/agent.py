@@ -68,9 +68,22 @@ class Agent:
         ]
         self._record("run_started", model=self.client.model, tools=list(self.tools),
                      prompt=user_text, system=system_text)
-        step = 0
+        return self._continue(messages, 1)
+
+    def resume(self, messages: list[dict], log_path: Path, first_step: int) -> str:
+        """Continue an interrupted run from its recorded provider conversation."""
+        if not log_path.is_file() or not 1 <= first_step <= self.max_steps:
+            raise ValueError("恢复记录或起始步骤无效")
+        self.run_dir.mkdir(parents=True, exist_ok=True)
+        self.log_path = log_path
+        self.status = "failed"
+        self._record("run_resumed", model=self.client.model, first_step=first_step)
+        return self._continue(messages, first_step)
+
+    def _continue(self, messages: list[dict], first_step: int) -> str:
+        step = first_step - 1
         try:
-            for step in range(1, self.max_steps + 1):
+            for step in range(first_step, self.max_steps + 1):
                 response = self.client.complete(messages, list(self.tools.values()))
                 calls = response.get("tool_calls")
                 content = response.get("content")

@@ -21,6 +21,16 @@ python -m unittest discover -s tests -v
 
 第三条命令返回 1 表示成功拦截错误设计。退出码 2 表示配置、输入、模型调用出错或任务未完成。每次运行使用独立的 `work/runs/<ID>/` 目录。正常结束后可查看 `report.json` 和调用日志 `*.jsonl`。只有通过检查并明确要求生成时才会写入 `board_pins.h`。
 
+## 嘉立创 EDA 导出适配探针
+
+适配器已读取新版官方 CLI 导出的原理图 `.enet` 网表和 BOM CSV，并按器件位号解析引脚到网络的连接。解析器不会推测 MCU 或器件语义。实际工程导出文件先放入本地 Git 忽略的 `work/`，再运行：
+
+```powershell
+python -S tools/adapt_lceda_exports.py work/input.enet work/input-bom.csv --output work/normalized-ir.json
+```
+
+CLI 导出路径已用嘉立创 EDA 专业版 4.1.128 和安装包自带的 Quickstart 示例验证。客户端打开工程会自动迁移并保存该工程，因此对用户工程的探针要先复制到 `work/`。目标比赛工程、完整目标板、电气规则检查和 `.eprj3` 访问仍需继续实测。
+
 ## 在线模型
 
 默认执行 `offline-rules-v1` 规则策略，用于本地回归。要启用模型自主选择工具，需在本机环境中设置 `EMBEDDED_AI_BASE_URL`（HTTPS 基础地址，程序追加 `/chat/completions`）、`EMBEDDED_AI_MODEL`（支持工具调用的模型 ID）与 `EMBEDDED_AI_API_KEY`，再运行
@@ -59,11 +69,11 @@ pythonw -I -S tools/deepseek_check.py --resume work/evaluations/<运行 ID>
 | 目标 | 进度 |
 | --- | --- |
 | Board IR 校验、冲突追踪、引脚生成 | 三个手写样例可离线复现 |
-| 嘉立创 EDA 网络、BOM 和器件适配 | 已只读探测安装包中的 `.eprj2` 示例；完整原理图网表、CLI 与 `.eprj3` 待真实客户端导出验证 |
+| 嘉立创 EDA 网络、BOM 和器件适配 | 新版 CLI 已实际导出 `.enet` 与 BOM，并通过确定性适配器解析；目标比赛工程和 `.eprj3` 仍待验证 |
 | ESP-IDF 工程、BSP、驱动框架和静态检查 | 待实现并用 idf.py 编译 |
 | ESP32 真机、串口和故障注入 | 待烧录和测量恢复时间 |
 | 多厂商兼容性 | 待同任务实际调用、记录版本和验收结果 |
 
-[技术探针清单](docs/technical-probe.md) · [第一周验收](docs/week1-acceptance.md) · [DeepSeek Flash 实测记录](docs/runs/2026-12-21-deepseek-flash.md) · [EDA `.eprj2` 观察记录](docs/eda-eprj2-observation.md) · [已归档的 Harness 适配实验](experiments/harness-plugin/README.md)
+[技术探针清单](docs/technical-probe.md) · [第一周验收](docs/week1-acceptance.md) · [DeepSeek Flash 实测记录](docs/runs/2026-12-21-deepseek-flash.md) · [嘉立创 EDA CLI 探针记录](docs/eda-eprj2-observation.md) · [已归档的 Harness 适配实验](experiments/harness-plugin/README.md)
 
 独立 Agent 无需安装 Node.js 或 Harness。其他本地工具可用 `python tools/run_probe.py --output work/probe-report.json` 探测环境，或用 `python tools/validate_ir.py examples/board_ir/minimal_esp32_i2c_uart.json` 单独校验基础 IR。

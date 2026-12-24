@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.16)
+set(COMPONENTS main)
+include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+project(eda2firmware_board)
+if(NOT IDF_TARGET STREQUAL "esp32")
+    message(FATAL_ERROR "This profile requires ESP32-WROOM-32. Run idf.py set-target esp32")
+endif()

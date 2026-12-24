@@ -155,12 +155,15 @@ class OfflinePolicy:
             return {"content": "首处冲突涉及以下连接\n" + "\n".join(links)
                     + "\n请核对原理图并重新导出，已阻止生成。"}
         if last == "validate_board_ir":
+            if any(t.name == "generate_espidf_project" for t in tools):
+                return call("generate_espidf_project")
             if any(t.name == "generate_pin_header" for t in tools):
                 return call("generate_pin_header")
             return {"content": "已完成板级检查。"}
-        if last == "generate_pin_header":
+        if last in ("generate_pin_header", "generate_espidf_project"):
             return call("probe_local_environment")
         missing = [k for k, found in observation["result"]["commands"].items() if not found]
-        return {"content": "已生成引脚头文件。" + (
+        artifact = "ESP-IDF 工程" if any(t.name == "generate_espidf_project" for t in tools) else "引脚头文件"
+        return {"content": f"已生成{artifact}。" + (
             "当前 PATH 未发现 " + "、".join(missing) if missing else "已找到构建命令，尚未编译。"
         )}

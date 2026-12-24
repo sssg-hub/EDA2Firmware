@@ -1,15 +1,16 @@
 # EDA2Firmware · 嵌入式开发 AI 助手
 
-用自己的 Python Agent 检查 ESP32 板级连接，追踪冲突，按需生成引脚头文件。当前原型从手写 Board IR（板级连接 JSON）开始。最终目标是从嘉立创 EDA 导出物生成 ESP-IDF 工程，完成编译、烧录、串口验证和故障恢复测试。
+自研 Python Agent 可检查 ESP32 板级连接、追踪冲突，并从 Board IR（板级连接 JSON）生成 ESP-IDF 工程。两个手写样例已通过真实编译。嘉立创 EDA 网表和 BOM 已能独立解析，仍需用目标板验证器件与引脚映射。
 
 ## 离线体验
 
-在仓库根目录使用 Python 3.11+，仅需标准库。本地验证环境为 Windows 和 Python 3.13.1。省略 `--generate` 时只检查和诊断，不生成头文件。
+在仓库根目录使用 Python 3.11+，生成和测试仅需标准库。本地验证环境为 Windows 和 Python 3.13.1。Agent 默认只检查和诊断。
 
 ```powershell
 python tools/agent.py examples/board_ir/minimal_esp32_i2c_uart.json --generate
 python tools/agent.py examples/board_ir/revision_b.json --generate
 python tools/agent.py examples/board_ir/conflict.json --generate
+python tools/generate_espidf.py examples/board_ir/minimal_esp32_i2c_uart.json work/generated-esp32
 python -m unittest discover -s tests -v
 ```
 
@@ -19,7 +20,26 @@ python -m unittest discover -s tests -v
 | B 版 | SDA 改为 GPIO25，其余四路宏保持不变 | 0 |
 | 错接 | 追踪 GPIO21 到 U2 的 SDA 与 D1 的 A，阻止生成 | 1 |
 
-第三条命令返回 1 表示成功拦截错误设计。退出码 2 表示配置、输入、模型调用出错或任务未完成。每次运行使用独立的 `work/runs/<ID>/` 目录。正常结束后可查看 `report.json` 和调用日志 `*.jsonl`。只有通过检查并明确要求生成时才会写入 `board_pins.h`。
+冲突案例返回 1 表示成功拦截错误设计。Agent 退出码 2 表示配置、输入、模型调用出错或任务未完成。每次运行使用独立的 `work/runs/<ID>/` 目录，正常结束后可查看 `report.json` 和调用日志 `*.jsonl`。
+
+## 生成与编译 ESP-IDF 工程
+
+模板面向 ESP32-WROOM-32、ESP-IDF 5.4.x 和 BME280。使用 `--espidf` 让 Agent 在本次任务的 `firmware/` 下生成工程。该模式不执行编译或烧录。
+
+```powershell
+python tools/agent.py examples/board_ir/minimal_esp32_i2c_uart.json --espidf
+```
+
+命令行独立使用时，输出目录必须不存在或为空。生成结果含 Board IR 快照、引脚定义、BSP、BME280 芯片 ID 驱动和应用入口。固件每秒确认 I2C 应答并读取芯片 ID，UART1 输出状态。它尚未读取温湿度数据，也未配置 RS485 方向脚。
+
+要生成并编译，请在已激活的 ESP-IDF 5.4 终端运行以下命令，每次使用新目录。
+
+```powershell
+python tools/generate_espidf.py examples/board_ir/minimal_esp32_i2c_uart.json work/build-a --build
+python tools/generate_espidf.py examples/board_ir/revision_b.json work/build-b --build
+```
+
+脚本用同一份输入和固定模板在临时目录执行 `idf.py build`，上限 600 秒。Windows 下临时目录需使用纯英文路径，项目目录可以含中文。输出目录保存 `compile.log` 和 `artifacts/`，不自动烧录。[查看两版编译记录](docs/runs/espidf-5.4.2.md)
 
 ## 嘉立创 EDA 导出适配探针
 
@@ -70,7 +90,7 @@ pythonw -I -S tools/deepseek_check.py --resume work/evaluations/<运行 ID>
 | --- | --- |
 | Board IR 校验、冲突追踪、引脚生成 | 三个手写样例可离线复现 |
 | 嘉立创 EDA 网络、BOM 和器件适配 | 新版 CLI 已实际导出 `.enet` 与 BOM，并通过确定性适配器解析；目标比赛工程和 `.eprj3` 仍待验证 |
-| ESP-IDF 工程、BSP、驱动框架和静态检查 | 待实现并用 idf.py 编译 |
+| ESP-IDF 工程、BSP、驱动框架和静态检查 | 基础板与 B 版已通过 ESP-IDF 5.4.2 编译，冲突板阻止生成。固件静态分析待完成 |
 | ESP32 真机、串口和故障注入 | 待烧录和测量恢复时间 |
 | 多厂商兼容性 | 待同任务实际调用、记录版本和验收结果 |
 

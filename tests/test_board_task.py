@@ -11,6 +11,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from embedded_ai_assistant.agent import Agent
 from embedded_ai_assistant.board_task import BoardTask
 from embedded_ai_assistant.providers import OfflinePolicy, OpenAICompatibleClient
+from embedded_ai_assistant.espidf_generator import generate_project, render_project
 
 BOARDS = ROOT / "examples" / "board_ir"
 BASE = BOARDS / "minimal_esp32_i2c_uart.json"
@@ -23,8 +24,8 @@ class BoardTaskTests(unittest.TestCase):
         self.output = Path(tmp.name)
         self.header = self.output / "board_pins.h"
 
-    def offline(self, board=BASE, generate=True):
-        task = BoardTask(board, self.output, generate)
+    def offline(self, board=BASE, generate=True, *, espidf=False):
+        task = BoardTask(board, self.output, generate, espidf=espidf)
         agent = Agent(OfflinePolicy(), task.tools(), self.output)
         with patch("urllib.request.urlopen", side_effect=AssertionError("unexpected network")):
             answer = agent.run("检查", "系统")
@@ -52,6 +53,81 @@ class BoardTaskTests(unittest.TestCase):
         for ref in ("U1:GPIO21", "D1:A", "U2:SDA"):
             self.assertIn(ref, answer)
         self.assertFalse(self.header.exists())
+
+    def test_render_espidf_project(self):
+        files = render_project(json.loads(BASE.read_text(encoding="utf-8")))
+        self.assertEqual(len(files), 10)
+        self.assertIn("#define BOARD_I2C_SDA 21", files["main/board_pins.h"])
+        self.assertIn("#define BOARD_I2C_ADDRESS 0x76", files["main/board_pins.h"])
+        self.assertIn('i2c_master_transmit_receive', files["main/bme280.c"])
+        self.assertIn('id != BME280_CHIP_ID', files["main/main.c"])
+        self.assertIn("RS485", files["README.md"])
+
+    def test_revision_renders_updated_pin_only(self):
+        base = render_project(json.loads(BASE.read_text(encoding="utf-8")))
+        revised = render_project(json.loads((BOARDS / "revision_b.json").read_text(encoding="utf-8")))
+        self.assertNotEqual(base["main/board_pins.h"], revised["main/board_pins.h"])
+        self.assertIn("#define BOARD_I2C_SDA 25", revised["main/board_pins.h"])
+        self.assertIn("#define BOARD_I2C_SCL 22", revised["main/board_pins.h"])
+        self.assertEqual({name for name in base if base[name] != revised[name]},
+                         {"main/board_pins.h", "board-ir.json"})
+        self.assertEqual(base["main/board_pins.h"].replace("SDA 21", "SDA 25"),
+                         revised["main/board_pins.h"])
+
+    def test_espidf_agent_requires_validation_and_explicit_mode(self):
+        task = BoardTask(BASE, self.output, True)
+        task.validate({})
+        self.assertFalse(task.write_espidf_project({})["ok"])
+        task = BoardTask(BASE, self.output, True, espidf=True)
+        self.assertFalse(task.write_espidf_project({})["ok"])
+        self.assertNotIn("generate_pin_header", [t.name for t in task.tools()])
+        status, calls, _ = self.offline(espidf=True)
+        self.assertEqual(status, "passed")
+        self.assertEqual(calls, ["validate_board_ir", "generate_espidf_project", "probe_local_environment"])
+        self.assertTrue((self.output / "firmware/main/board_pins.h").is_file())
+        self.assertFalse(self.header.exists())
+
+    def test_espidf_agent_blocks_conflict_and_unsupported_address(self):
+        status, calls, _ = self.offline(BOARDS / "conflict.json", espidf=True)
+        self.assertEqual(status, "blocked")
+        self.assertEqual(calls, ["validate_board_ir", "trace_conflict"])
+        board = json.loads(BASE.read_text(encoding="utf-8"))
+        del board["devices"][1]["address"]
+        bad = self.output / "bad.json"
+        bad.write_text(json.dumps(board), encoding="utf-8")
+        self.assertEqual(self.offline(bad, espidf=True)[0], "blocked")
+        self.assertFalse((self.output / "firmware").exists())
+
+    def test_address_belongs_to_connected_sensor(self):
+        board = json.loads(BASE.read_text(encoding="utf-8"))
+        sensor = board["devices"][1]
+        board["devices"].insert(0, {**sensor, "ref": "U5"})
+        for value in ("0x77", 119):
+            sensor["address"] = value
+            self.assertIn("BOARD_I2C_ADDRESS 0x77", render_project(board)["main/board_pins.h"])
+        for value in (None, "0x78", True, 118.0, "0x76\n#error injected"):
+            sensor["address"] = value
+            with self.assertRaisesRegex(ValueError, "地址"):
+                render_project(board)
+
+    def test_conflict_blocks_render_and_destination_write(self):
+        board = json.loads((BOARDS / "conflict.json").read_text(encoding="utf-8"))
+        with self.assertRaises(ValueError):
+            render_project(board)
+        with self.assertRaises(ValueError):
+            generate_project(board, self.output / "rejected")
+        self.assertFalse((self.output / "rejected").exists())
+
+    def test_generator_rejects_non_bme280_and_existing_files(self):
+        board = json.loads(BASE.read_text(encoding="utf-8"))
+        board["devices"][1]["part"] = "SHT31"
+        with self.assertRaisesRegex(ValueError, "BME280"):
+            render_project(board)
+        self.header.write_text("user file")
+        with self.assertRaises(FileExistsError):
+            generate_project(json.loads(BASE.read_text(encoding="utf-8")), self.output)
+        self.assertEqual(list(self.output.iterdir()), [self.header])
+        self.assertEqual(self.header.read_text(), "user file")
 
     def test_check_only(self):
         status, tools, _ = self.offline(generate=False)
